@@ -263,10 +263,18 @@ export default function App() {
   // Registered citizen passwords (plate -> password)
   const [userPasswords, setUserPasswords] = useState({ KA19EQ1316: 'user@123' });
 
+  // Admin & Officer credentials (managed strictly by Admin)
+  const [adminPassword, setAdminPassword] = useState('admin@2026');
+  const [officerPasswords, setOfficerPasswords] = useState({
+    officer01: 'drait@123',
+    officer02: 'drait@123',
+  });
+  const [adminPassForm, setAdminPassForm] = useState({ current: '', next: '', confirm: '' });
+
   // Form states & toast notifications
   const [toast, setToast] = useState('');
   const [rtoForm, setRtoForm] = useState({ plate: '', owner: '', phone: '', model: '', rto: '' });
-  const [officerForm, setOfficerForm] = useState({ id: '', name: '', zone: '' });
+  const [officerForm, setOfficerForm] = useState({ id: '', name: '', zone: '', password: '' });
 
   const showMessage = (msg) => {
     setToast(msg);
@@ -370,25 +378,27 @@ export default function App() {
     }
 
     if (loginTab === 'admin') {
-      if (loginId.trim().toLowerCase() === 'admin' && loginPin.trim() === 'admin@2026') {
+      if (loginId.trim().toLowerCase() === 'admin' && loginPin.trim() === adminPassword) {
         setLoggedRole('admin');
         setActiveTab('overview');
         setShowLoginModal(false);
         showMessage('Signed in as System Administrator');
       } else {
-        setLoginError('Invalid Admin ID or PIN. (Demo: admin / admin@2026)');
+        setLoginError('Invalid Admin ID or Password.');
       }
     } else if (loginTab === 'officer') {
+      const oid = loginId.trim().toLowerCase();
       const officerMatch = officers.find(
-        (o) => o.id.toLowerCase() === loginId.trim().toLowerCase() && o.status === 'Active'
+        (o) => o.id.toLowerCase() === oid && o.status === 'Active'
       );
-      if (officerMatch && loginPin.trim() === 'drait@123') {
+      const expectedOfficerPwd = officerMatch ? officerPasswords[officerMatch.id] || 'drait@123' : null;
+      if (officerMatch && expectedOfficerPwd && loginPin.trim() === expectedOfficerPwd) {
         setLoggedRole('officer');
         setActiveTab('pending');
         setShowLoginModal(false);
         showMessage(`Signed in as Campus Officer (${officerMatch.name})`);
       } else {
-        setLoginError('Invalid Officer ID or PIN. (Demo: officer01 / drait@123)');
+        setLoginError('Invalid Officer ID or Password.');
       }
     } else {
       const q = loginId.trim().toUpperCase().replace(/\s+/g, '');
@@ -535,19 +545,43 @@ export default function App() {
 
   const handleAddOfficer = (e) => {
     e.preventDefault();
-    if (!officerForm.id || !officerForm.name) return;
+    if (!officerForm.id || !officerForm.name || !officerForm.password) {
+      showMessage('Please enter Officer ID, Full Name, and Password.');
+      return;
+    }
+    const newId = officerForm.id.trim();
     setOfficers((prev) => [
       ...prev,
       {
-        id: officerForm.id.trim(),
+        id: newId,
         name: officerForm.name.trim(),
         badge: `CG-OFF-${Math.floor(100 + Math.random() * 900)}`,
         zone: officerForm.zone || 'Zone-01 Perimeter',
         status: 'Active',
       },
     ]);
-    setOfficerForm({ id: '', name: '', zone: '' });
-    showMessage('Campus Officer account added.');
+    setOfficerPasswords((prev) => ({ ...prev, [newId]: officerForm.password.trim() }));
+    setOfficerForm({ id: '', name: '', zone: '', password: '' });
+    showMessage(`Campus Officer account (${newId}) created with custom password.`);
+  };
+
+  const handleChangeAdminPassword = (e) => {
+    e.preventDefault();
+    if (adminPassForm.current.trim() !== adminPassword) {
+      showMessage('Current Admin password is incorrect.');
+      return;
+    }
+    if (adminPassForm.next.trim().length < 6) {
+      showMessage('New Admin password must be at least 6 characters.');
+      return;
+    }
+    if (adminPassForm.next.trim() !== adminPassForm.confirm.trim()) {
+      showMessage('New Admin passwords do not match.');
+      return;
+    }
+    setAdminPassword(adminPassForm.next.trim());
+    setAdminPassForm({ current: '', next: '', confirm: '' });
+    showMessage('Admin password updated successfully.');
   };
 
   const userChallans = challans.filter(
@@ -1130,56 +1164,102 @@ export default function App() {
             )}
 
             {loggedRole === 'admin' && activeTab === 'officers' && (
-              <div className="bg-white border border-slate-300 p-4 space-y-4">
-                <h3 className="text-xs font-extrabold uppercase text-[#0B3C5D] flex items-center gap-1.5">
-                  <Users className="w-4 h-4" /> Campus Officer Accounts
-                </h3>
-                <form onSubmit={handleAddOfficer} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-                  <input
-                    required
-                    placeholder="Officer ID (e.g. officer03)"
-                    value={officerForm.id}
-                    onChange={(e) => setOfficerForm({ ...officerForm, id: e.target.value })}
-                    className="border border-slate-300 p-1.5"
-                  />
-                  <input
-                    required
-                    placeholder="Full Name"
-                    value={officerForm.name}
-                    onChange={(e) => setOfficerForm({ ...officerForm, name: e.target.value })}
-                    className="border border-slate-300 p-1.5"
-                  />
-                  <input
-                    placeholder="Assigned Zone"
-                    value={officerForm.zone}
-                    onChange={(e) => setOfficerForm({ ...officerForm, zone: e.target.value })}
-                    className="border border-slate-300 p-1.5"
-                  />
-                  <button type="submit" className="bg-[#0B3C5D] text-white font-bold px-3 py-1.5 inline-flex items-center justify-center gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Add Officer
-                  </button>
-                </form>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-slate-100 text-left">
-                        <th className="px-3 py-2 border border-slate-300">ID</th>
-                        <th className="px-3 py-2 border border-slate-300">Name</th>
-                        <th className="px-3 py-2 border border-slate-300">Zone</th>
-                        <th className="px-3 py-2 border border-slate-300">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {officers.map((o) => (
-                        <tr key={o.id}>
-                          <td className="px-3 py-2 border border-slate-300 font-mono font-bold">{o.id}</td>
-                          <td className="px-3 py-2 border border-slate-300">{o.name}</td>
-                          <td className="px-3 py-2 border border-slate-300">{o.zone}</td>
-                          <td className="px-3 py-2 border border-slate-300 font-bold text-green-700">{o.status}</td>
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-300 p-4 space-y-4">
+                  <h3 className="text-xs font-extrabold uppercase text-[#0B3C5D] flex items-center gap-1.5">
+                    <Users className="w-4 h-4" /> Campus Officer Accounts (Admin Only)
+                  </h3>
+                  <form onSubmit={handleAddOfficer} className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+                    <input
+                      required
+                      placeholder="Officer ID (e.g. officer03)"
+                      value={officerForm.id}
+                      onChange={(e) => setOfficerForm({ ...officerForm, id: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <input
+                      required
+                      placeholder="Full Name"
+                      value={officerForm.name}
+                      onChange={(e) => setOfficerForm({ ...officerForm, name: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <input
+                      placeholder="Assigned Zone"
+                      value={officerForm.zone}
+                      onChange={(e) => setOfficerForm({ ...officerForm, zone: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <input
+                      required
+                      type="password"
+                      placeholder="Create Password"
+                      value={officerForm.password}
+                      onChange={(e) => setOfficerForm({ ...officerForm, password: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <button type="submit" className="bg-[#0B3C5D] text-white font-bold px-3 py-1.5 inline-flex items-center justify-center gap-1">
+                      <Plus className="w-3.5 h-3.5" /> Add Officer
+                    </button>
+                  </form>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 text-left">
+                          <th className="px-3 py-2 border border-slate-300">ID</th>
+                          <th className="px-3 py-2 border border-slate-300">Name</th>
+                          <th className="px-3 py-2 border border-slate-300">Zone</th>
+                          <th className="px-3 py-2 border border-slate-300">Status</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {officers.map((o) => (
+                          <tr key={o.id}>
+                            <td className="px-3 py-2 border border-slate-300 font-mono font-bold">{o.id}</td>
+                            <td className="px-3 py-2 border border-slate-300">{o.name}</td>
+                            <td className="px-3 py-2 border border-slate-300">{o.zone}</td>
+                            <td className="px-3 py-2 border border-slate-300 font-bold text-green-700">{o.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Change Admin Password (Admin Only) */}
+                <div className="bg-white border border-slate-300 p-4 space-y-3">
+                  <h3 className="text-xs font-extrabold uppercase text-[#0B3C5D]">
+                    Change Admin Password
+                  </h3>
+                  <form onSubmit={handleChangeAdminPassword} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                    <input
+                      required
+                      type="password"
+                      placeholder="Current Password"
+                      value={adminPassForm.current}
+                      onChange={(e) => setAdminPassForm({ ...adminPassForm, current: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <input
+                      required
+                      type="password"
+                      placeholder="New Password"
+                      value={adminPassForm.next}
+                      onChange={(e) => setAdminPassForm({ ...adminPassForm, next: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <input
+                      required
+                      type="password"
+                      placeholder="Confirm New Password"
+                      value={adminPassForm.confirm}
+                      onChange={(e) => setAdminPassForm({ ...adminPassForm, confirm: e.target.value })}
+                      className="border border-slate-300 p-1.5"
+                    />
+                    <button type="submit" className="bg-[#D97706] hover:bg-amber-600 text-white font-bold px-3 py-1.5">
+                      Update Password
+                    </button>
+                  </form>
                 </div>
               </div>
             )}
