@@ -275,6 +275,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [rtoForm, setRtoForm] = useState({ plate: '', owner: '', phone: '', model: '', rto: '' });
   const [officerForm, setOfficerForm] = useState({ id: '', name: '', zone: '', password: '' });
+  const [selectedProof, setSelectedProof] = useState(null);
 
   const showMessage = (msg) => {
     setToast(msg);
@@ -1004,8 +1005,10 @@ export default function App() {
                         <tr className="bg-slate-100 text-left">
                           <th className="px-3 py-2 border border-slate-300">Temp ID</th>
                           <th className="px-3 py-2 border border-slate-300">Vehicle</th>
+                          <th className="px-3 py-2 border border-slate-300">Location</th>
                           <th className="px-3 py-2 border border-slate-300">Offense</th>
                           <th className="px-3 py-2 border border-slate-300">AI Conf.</th>
+                          <th className="px-3 py-2 border border-slate-300">Evidence</th>
                           <th className="px-3 py-2 border border-slate-300">Action</th>
                         </tr>
                       </thead>
@@ -1014,8 +1017,18 @@ export default function App() {
                           <tr key={c.id}>
                             <td className="px-3 py-2 border border-slate-300 font-mono font-bold">{c.id}</td>
                             <td className="px-3 py-2 border border-slate-300 font-bold">{c.plate}</td>
+                            <td className="px-3 py-2 border border-slate-300">{c.location}</td>
                             <td className="px-3 py-2 border border-slate-300">{c.offense}</td>
                             <td className="px-3 py-2 border border-slate-300">{c.confidence}</td>
+                            <td className="px-3 py-2 border border-slate-300">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedProof(c)}
+                                className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-2.5 py-1 font-bold"
+                              >
+                                <FileText className="w-3 h-3" /> View Proof
+                              </button>
+                            </td>
                             <td className="px-3 py-2 border border-slate-300 flex gap-2">
                               <button
                                 type="button"
@@ -1266,6 +1279,76 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* EVIDENCE PROOF MODAL */}
+      {selectedProof && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#0B3C5D] w-full max-w-lg shadow-xl">
+            <div className="bg-[#0B3C5D] text-white px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wide">
+                Violation Evidence Proof — {selectedProof.id}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedProof(null)}
+                className="text-white hover:text-amber-300 text-xs font-bold"
+              >
+                CLOSE [X]
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs">
+              <div className="bg-slate-900 text-slate-300 border border-slate-400 h-52 flex flex-col items-center justify-center overflow-hidden">
+                {selectedProof.evidence_url ? (
+                  <img
+                    src={selectedProof.evidence_url}
+                    alt={`Evidence for ${selectedProof.plate}`}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="text-center p-4 space-y-1">
+                    <div className="font-mono text-amber-400 font-bold text-sm">
+                      CAMERA SNAPSHOT • {selectedProof.plate}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      No cloud image URL attached yet (`evidence_url`).
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-300 p-3">
+                <div><span className="font-bold text-slate-500">Vehicle:</span> <span className="font-mono font-bold">{selectedProof.plate}</span></div>
+                <div><span className="font-bold text-slate-500">AI Confidence:</span> <span className="font-bold text-green-700">{selectedProof.confidence}</span></div>
+                <div className="col-span-2"><span className="font-bold text-slate-500">Location:</span> {selectedProof.location}</div>
+                <div className="col-span-2"><span className="font-bold text-slate-500">Offense:</span> {selectedProof.offense}</div>
+                <div><span className="font-bold text-slate-500">Date &amp; Time:</span> {selectedProof.date}</div>
+                <div><span className="font-bold text-slate-500">Proposed Fine:</span> <span className="font-bold text-red-700">Rs. {selectedProof.fine}.00</span></div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleApprovePending(selectedProof.id);
+                    setSelectedProof(null);
+                  }}
+                  className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 font-bold"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Approve Challan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleRejectPending(selectedProof.id);
+                    setSelectedProof(null);
+                  }}
+                  className="inline-flex items-center gap-1 bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 font-bold"
+                >
+                  <XCircle className="w-3.5 h-3.5" /> Reject
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* LOGIN MODAL */}
       {showLoginModal && (
