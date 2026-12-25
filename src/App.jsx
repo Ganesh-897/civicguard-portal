@@ -1594,23 +1594,13 @@ export default function App() {
                       }}
                       className="text-[#0B3C5D] font-bold hover:underline"
                     >
-                      ← Back to User Login
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="bg-[#F4F6F9] border border-slate-300 p-2 text-[10px] text-slate-600 font-mono text-center">
-                {loginTab === 'user' ? (
-                  <>Demo User: <strong>KA19EQ1316</strong> / Password: <strong>user@123</strong></>
-                ) : (
-                  <>
-                    Demo {loginTab === 'admin' ? 'Admin' : 'Officer'}:{' '}
-                    <strong>{loginTab === 'admin' ? 'admin' : 'officer01'}</strong> / PIN:{' '}
-                    <strong>{loginTab === 'admin' ? 'admin@2026' : 'drait@123'}</strong>
-                  </>
+                    ← Back to User Login
+                  </button>
                 )}
               </div>
+              )}
+
+              {/* Demo credentials hint removed for security */}
             </form>
           </div>
         </div>
