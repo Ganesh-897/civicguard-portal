@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 
 // --- Supabase Cloud Database Connection (Zero-dependency REST API) ---
-const SUPABASE_URL = 'https://mmyrudvjawqfupvjgaqj.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dC79UmrDaJy2vc5Smsgwzw_idcnCF-X';
+const SUPABASE_URL = 'https://mmyrudvjawqfupvjgajq.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'PASTE_YOUR_PUBLISHABLE_KEY_HERE';
 
 async function supabaseFetch(table, query = '') {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
@@ -243,13 +243,27 @@ export default function App() {
   // Login modal state
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginTab, setLoginTab] = useState('admin');
+  const [userAuthMode, setUserAuthMode] = useState('login'); // 'login' | 'signup' | 'forgot'
   const [loginId, setLoginId] = useState('');
   const [loginPin, setLoginPin] = useState('');
+  const [signupName, setSignupName] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
+  const [signupModel, setSignupModel] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [captchaCode, setCaptchaCode] = useState(generateCaptcha);
   const [captchaInput, setCaptchaInput] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginSuccess, setLoginSuccess] = useState('');
 
-  // UI notice / toast
+  // Mobile OTP state for User Forgot Password
+  const [otpSent, setOtpSent] = useState(false);
+  const [generatedOtp, setGeneratedOtp] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+
+  // Registered citizen passwords (plate -> password)
+  const [userPasswords, setUserPasswords] = useState({ KA19EQ1316: 'user@123' });
+
+  // Form states & toast notifications
   const [toast, setToast] = useState('');
   const [rtoForm, setRtoForm] = useState({ plate: '', owner: '', phone: '', model: '', rto: '' });
   const [officerForm, setOfficerForm] = useState({ id: '', name: '', zone: '' });
@@ -296,12 +310,44 @@ export default function App() {
 
   const openLogin = (role) => {
     setLoginTab(role);
+    setUserAuthMode('login');
     setLoginId('');
     setLoginPin('');
+    setSignupName('');
+    setSignupPhone('');
+    setSignupModel('');
+    setConfirmPin('');
+    setOtpSent(false);
+    setGeneratedOtp('');
+    setOtpInput('');
     setCaptchaInput('');
     setCaptchaCode(generateCaptcha());
     setLoginError('');
+    setLoginSuccess('');
     setShowLoginModal(true);
+  };
+
+  const handleSendOtp = () => {
+    setLoginError('');
+    setLoginSuccess('');
+    const q = loginId.trim().toUpperCase().replace(/\s+/g, '');
+    const phone = signupPhone.trim().replace(/\D/g, '');
+    if (!q || !phone) {
+      setLoginError('Enter your Vehicle Reg. No. and registered Mobile Number first.');
+      return;
+    }
+    const rtoMatch = rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
+    if (!rtoMatch || !rtoMatch.phone || rtoMatch.phone.replace(/\D/g, '') !== phone) {
+      setLoginError('Vehicle number and registered mobile number do not match our records.');
+      return;
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedOtp(code);
+    setOtpSent(true);
+    setOtpInput('');
+    const masked = `XXXXXX${phone.slice(-4)}`;
+    // Note: In production, trigger your SMS gateway API here instead of displaying the OTP.
+    setLoginSuccess(`OTP sent to registered mobile ${masked}. (Demo OTP: ${code})`);
   };
 
   const handleLogout = () => {
@@ -314,6 +360,7 @@ export default function App() {
   const handleLoginSubmit = (e) => {
     e.preventDefault();
     setLoginError('');
+    setLoginSuccess('');
 
     if (captchaInput.trim().toUpperCase() !== captchaCode) {
       setLoginError('Invalid CAPTCHA code. Please try again.');
@@ -346,14 +393,90 @@ export default function App() {
     } else {
       const q = loginId.trim().toUpperCase().replace(/\s+/g, '');
       const pwd = loginPin.trim();
+
+      // --- USER SIGN UP ---
+      if (userAuthMode === 'signup') {
+        if (!q || !signupName.trim() || !signupPhone.trim() || !pwd) {
+          setLoginError('Please fill in all required registration fields.');
+          return;
+        }
+        if (pwd.length < 6) {
+          setLoginError('Password must be at least 6 characters.');
+          return;
+        }
+        if (pwd !== confirmPin.trim()) {
+          setLoginError('Passwords do not match.');
+          return;
+        }
+        setRtoRecords((prev) => {
+          const exists = prev.some((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
+          if (exists) return prev;
+          return [
+            { plate: q, owner: signupName.trim(), phone: signupPhone.trim(), model: signupModel.trim() || 'Private Vehicle', rto: 'Karnataka' },
+            ...prev,
+          ];
+        });
+        setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
+        setUserAuthMode('login');
+        setLoginPin('');
+        setConfirmPin('');
+        setCaptchaCode(generateCaptcha());
+        setCaptchaInput('');
+        setLoginSuccess(`Account created for ${q}. Please sign in with your new password.`);
+        return;
+      }
+
+      // --- USER FORGOT / RESET PASSWORD ---
+      if (userAuthMode === 'forgot') {
+        const phone = signupPhone.trim();
+        if (!otpSent) {
+          setLoginError('Please click "Send OTP" and verify the 6-digit code sent to your mobile.');
+          return;
+        }
+        if (otpInput.trim() !== generatedOtp) {
+          setLoginError('Invalid OTP code. Please check the 6-digit code sent to your registered mobile.');
+          return;
+        }
+        if (!q || !phone || !pwd) {
+          setLoginError('Enter your Vehicle Reg. No., registered mobile number, and new password.');
+          return;
+        }
+        const rtoMatch = rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
+        if (!rtoMatch || (rtoMatch.phone && rtoMatch.phone.replace(/\D/g, '') !== phone.replace(/\D/g, ''))) {
+          setLoginError('Vehicle number and registered mobile number do not match our records.');
+          return;
+        }
+        if (pwd.length < 6) {
+          setLoginError('New password must be at least 6 characters.');
+          return;
+        }
+        if (pwd !== confirmPin.trim()) {
+          setLoginError('New passwords do not match.');
+          return;
+        }
+        setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
+        setUserAuthMode('login');
+        setLoginPin('');
+        setConfirmPin('');
+        setOtpSent(false);
+        setGeneratedOtp('');
+        setOtpInput('');
+        setCaptchaCode(generateCaptcha());
+        setCaptchaInput('');
+        setLoginSuccess(`Password updated for ${q}. You can now sign in.`);
+        return;
+      }
+
+      // --- USER SIGN IN ---
       if (!q || !pwd) {
         setLoginError('Please enter both your Vehicle Reg. No. and Password.');
         return;
       }
       const rtoMatch = rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
+      const savedPwd = userPasswords[q];
       const validUserPwd =
-        pwd === 'user@123' ||
-        (rtoMatch && rtoMatch.phone && pwd === rtoMatch.phone.slice(-4));
+        (savedPwd && pwd === savedPwd) ||
+        (!savedPwd && rtoMatch && rtoMatch.phone && pwd === rtoMatch.phone.slice(-4));
 
       if (!validUserPwd) {
         setLoginError('Invalid Vehicle Number or Password. (Demo: KA19EQ1316 / user@123)');
@@ -1074,6 +1197,10 @@ export default function App() {
                   ? 'Admin Portal Login'
                   : loginTab === 'officer'
                   ? 'Campus Officer Login'
+                  : userAuthMode === 'signup'
+                  ? 'New User / Vehicle Owner Sign Up'
+                  : userAuthMode === 'forgot'
+                  ? 'Reset User Password'
                   : 'User / Vehicle Owner Login'}
               </span>
               <button
@@ -1090,6 +1217,11 @@ export default function App() {
                   {loginError}
                 </div>
               )}
+              {loginSuccess && (
+                <div className="bg-green-50 border border-green-400 text-green-800 px-3 py-2 text-xs font-semibold">
+                  {loginSuccess}
+                </div>
+              )}
               <div>
                 <label className="block font-bold mb-1">
                   {loginTab === 'user' ? 'Vehicle Reg. No.' : 'Official User ID'}
@@ -1102,8 +1234,91 @@ export default function App() {
                   className="w-full border border-slate-300 p-2"
                 />
               </div>
+
+              {loginTab === 'user' && userAuthMode === 'signup' && (
+                <>
+                  <div>
+                    <label className="block font-bold mb-1">Full Name</label>
+                    <input
+                      required
+                      value={signupName}
+                      onChange={(e) => setSignupName(e.target.value)}
+                      placeholder="Enter owner full name"
+                      className="w-full border border-slate-300 p-2"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1">Mobile Number</label>
+                      <input
+                        required
+                        value={signupPhone}
+                        onChange={(e) => setSignupPhone(e.target.value)}
+                        placeholder="10-digit mobile"
+                        className="w-full border border-slate-300 p-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">Vehicle Model</label>
+                      <input
+                        value={signupModel}
+                        onChange={(e) => setSignupModel(e.target.value)}
+                        placeholder="e.g. Honda Activa"
+                        className="w-full border border-slate-300 p-2"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {loginTab === 'user' && userAuthMode === 'forgot' && (
+                <>
+                  <div>
+                    <label className="block font-bold mb-1">Registered Mobile Number</label>
+                    <div className="flex gap-2">
+                      <input
+                        required
+                        value={signupPhone}
+                        onChange={(e) => {
+                          setSignupPhone(e.target.value);
+                          setOtpSent(false);
+                        }}
+                        placeholder="e.g. 9845010556"
+                        className="flex-1 border border-slate-300 p-2"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSendOtp}
+                        className="bg-[#0284C7] hover:bg-sky-700 text-white font-bold px-3 py-2 text-[11px] whitespace-nowrap"
+                      >
+                        {otpSent ? 'Resend OTP' : 'Send OTP'}
+                      </button>
+                    </div>
+                  </div>
+                  {otpSent && (
+                    <div>
+                      <label className="block font-bold mb-1">Enter 6-Digit Mobile OTP</label>
+                      <input
+                        required
+                        maxLength={6}
+                        value={otpInput}
+                        onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
+                        placeholder="Enter 6-digit OTP"
+                        className="w-full border border-slate-300 p-2 font-mono tracking-widest"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
               <div>
-                <label className="block font-bold mb-1">Password / PIN</label>
+                <label className="block font-bold mb-1">
+                  {loginTab === 'user' && userAuthMode === 'forgot'
+                    ? 'New Password'
+                    : loginTab === 'user' && userAuthMode === 'signup'
+                    ? 'Create Password'
+                    : 'Password / PIN'}
+                </label>
                 <input
                   required
                   type="password"
@@ -1113,6 +1328,21 @@ export default function App() {
                   className="w-full border border-slate-300 p-2"
                 />
               </div>
+
+              {loginTab === 'user' && (userAuthMode === 'signup' || userAuthMode === 'forgot') && (
+                <div>
+                  <label className="block font-bold mb-1">Confirm Password</label>
+                  <input
+                    required
+                    type="password"
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full border border-slate-300 p-2"
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="block font-bold mb-1">Security CAPTCHA</label>
                 <div className="flex items-center gap-2 mb-1.5">
@@ -1140,8 +1370,59 @@ export default function App() {
                 type="submit"
                 className="w-full bg-[#0B3C5D] hover:bg-[#062236] text-white font-bold py-2 uppercase tracking-wide"
               >
-                Sign In
+                {loginTab === 'user' && userAuthMode === 'signup'
+                  ? 'Create Account'
+                  : loginTab === 'user' && userAuthMode === 'forgot'
+                  ? 'Reset Password'
+                  : 'Sign In'}
               </button>
+
+              {loginTab === 'user' && (
+                <div className="flex items-center justify-between text-[11px] pt-1">
+                  {userAuthMode === 'login' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserAuthMode('signup');
+                          setLoginError('');
+                          setLoginSuccess('');
+                        }}
+                        className="text-[#0B3C5D] font-bold hover:underline"
+                      >
+                        New User? Sign Up
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserAuthMode('forgot');
+                          setLoginError('');
+                          setLoginSuccess('');
+                        }}
+                        className="text-red-700 font-bold hover:underline"
+                      >
+                        Forgot Password?
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserAuthMode('login');
+                        setOtpSent(false);
+                        setGeneratedOtp('');
+                        setOtpInput('');
+                        setLoginError('');
+                        setLoginSuccess('');
+                      }}
+                      className="text-[#0B3C5D] font-bold hover:underline"
+                    >
+                      ← Back to User Login
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="bg-[#F4F6F9] border border-slate-300 p-2 text-[10px] text-slate-600 font-mono text-center">
                 {loginTab === 'user' ? (
                   <>Demo User: <strong>KA19EQ1316</strong> / Password: <strong>user@123</strong></>
