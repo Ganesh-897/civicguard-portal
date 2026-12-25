@@ -15,6 +15,21 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
+// --- Supabase Cloud Database Connection (Zero-dependency REST API) ---
+const SUPABASE_URL = 'https://mmyrudvjawqfupvjgaqj.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dC79UmrDaJy2vc5Smsgwzw_idcnCF-X';
+
+async function supabaseFetch(table, query = '') {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    },
+  });
+  if (!res.ok) throw new Error(`Supabase error: ${res.status}`);
+  return res.json();
+}
+
 // --- Official Dr. AIT Circular Emblem (Loads real logo URL first, SVG fallback) ---
 function DrAitLogo({ size = 58 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -258,6 +273,26 @@ export default function App() {
     }, 4000);
     return () => clearInterval(sTimer);
   }, [loggedRole]);
+
+  // Fetch live data from Supabase on load
+  useEffect(() => {
+    async function loadCloudData() {
+      if (!SUPABASE_PUBLISHABLE_KEY || SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) return;
+      try {
+        const [dbChallans, dbRto, dbOfficers] = await Promise.all([
+          supabaseFetch('challans', '?select=*&order=created_at.desc'),
+          supabaseFetch('rto_records', '?select=*'),
+          supabaseFetch('officers', '?select=*'),
+        ]);
+        if (dbChallans && dbChallans.length > 0) setChallans(dbChallans);
+        if (dbRto && dbRto.length > 0) setRtoRecords(dbRto);
+        if (dbOfficers && dbOfficers.length > 0) setOfficers(dbOfficers);
+      } catch (err) {
+        console.error('Supabase fetch error:', err);
+      }
+    }
+    loadCloudData();
+  }, []);
 
   const openLogin = (role) => {
     setLoginTab(role);
