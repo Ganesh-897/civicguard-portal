@@ -919,6 +919,7 @@ export default function App() {
                       <th className="px-3 py-2 border border-slate-300">Date &amp; Time</th>
                       <th className="px-3 py-2 border border-slate-300">Location</th>
                       <th className="px-3 py-2 border border-slate-300">Fine</th>
+                      <th className="px-3 py-2 border border-slate-300">Evidence</th>
                       <th className="px-3 py-2 border border-slate-300">Status</th>
                       <th className="px-3 py-2 border border-slate-300">Action</th>
                     </tr>
@@ -931,15 +932,13 @@ export default function App() {
                         <td className="px-3 py-2 border border-slate-300">{c.location}</td>
                         <td className="px-3 py-2 border border-slate-300 font-bold">Rs. {c.fine.toFixed(2)}</td>
                         <td className="px-3 py-2 border border-slate-300">
-                          <span
-                            className={`px-2 py-0.5 font-bold text-[10px] ${
-                              c.status === 'PAID'
-                                ? 'bg-green-100 text-green-800 border border-green-400'
-                                : 'bg-red-100 text-red-800 border border-red-400'
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedProof(c)}
+                            className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-2.5 py-1 font-bold"
                           >
-                            {c.status}
-                          </span>
+                            <FileText className="w-3 h-3" /> View Proof
+                          </button>
                         </td>
                         <td className="px-3 py-2 border border-slate-300">
                           {c.status === 'UNPAID' ? (
@@ -1324,26 +1323,41 @@ export default function App() {
                 <div><span className="font-bold text-slate-500">Proposed Fine:</span> <span className="font-bold text-red-700">Rs. {selectedProof.fine}.00</span></div>
               </div>
               <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleApprovePending(selectedProof.id);
-                    setSelectedProof(null);
-                  }}
-                  className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 font-bold"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Approve Challan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleRejectPending(selectedProof.id);
-                    setSelectedProof(null);
-                  }}
-                  className="inline-flex items-center gap-1 bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 font-bold"
-                >
-                  <XCircle className="w-3.5 h-3.5" /> Reject
-                </button>
+                {selectedProof.status === 'PENDING' && (loggedRole === 'admin' || loggedRole === 'officer') ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleApprovePending(selectedProof.id);
+                        setSelectedProof(null);
+                      }}
+                      className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 font-bold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Approve Challan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRejectPending(selectedProof.id);
+                        setSelectedProof(null);
+                      }}
+                      className="inline-flex items-center gap-1 bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 font-bold"
+                    >
+                      <XCircle className="w-3.5 h-3.5" /> Reject
+                    </button>
+                  </>
+                ) : loggedRole === 'user' && selectedProof.status === 'UNPAID' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handlePayFine(selectedProof.id);
+                      setSelectedProof(null);
+                    }}
+                    className="inline-flex items-center gap-1 bg-[#15803D] hover:bg-green-700 text-white px-4 py-1.5 font-bold"
+                  >
+                    Pay Fine Now
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>
