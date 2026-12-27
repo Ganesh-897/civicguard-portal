@@ -564,17 +564,14 @@ export default function App() {
       const validUserPwd =
         (savedPwd && pwd === savedPwd) ||
         (!savedPwd && rtoMatch && pwd === 'user@123');
-
-      if (!rtoMatch || !validUserPwd) {
+      if (validUserPwd) {
+        setLoggedRole('user');
+        setLoggedUserQuery(q);
+        setShowLoginModal(false);
+        showMessage(`Signed in as Citizen (${q})`);
+      } else {
         setLoginError('Invalid Vehicle Reg. No. or Password.');
-        return;
       }
-
-      setLoggedRole('user');
-      setLoggedUserQuery(q);
-      setActiveTab('user');
-      setShowLoginModal(false);
-      showMessage(`Signed in as Vehicle Owner (${q})`);
     }
   };
 
@@ -587,31 +584,57 @@ export default function App() {
     } catch (err) {
       console.error('Supabase pay error:', err);
     }
-    showMessage(`Payment confirmed for E-Challan ${id}.`);
+    showMessage(`Fine paid for ${id}. Receipt is ready.`);
   };
 
-  const handleApprovePending = async (id) => {
+  const handleApprovePending = async (id, overrideData = null) => {
     const newId = id.replace('PENDING-', 'CG-AIT-2026-');
+    const cleanOverride = overrideData
+      ? {
+          plate: (overrideData.plate || '').trim().toUpperCase().replace(/\s+/g, ''),
+          owner: (overrideData.owner || '').trim(),
+          phone: (overrideData.phone || '').trim(),
+          fine: Number(overrideData.fine) || 500,
+        }
+      : null;
+
+    const rtoMatch = cleanOverride?.plate
+      ? rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === cleanOverride.plate)
+      : null;
+
+    const patchPayload = {
+      id: newId,
+      status: 'UNPAID',
+      ...(cleanOverride && cleanOverride.plate ? { plate: cleanOverride.plate } : {}),
+      ...(cleanOverride ? { owner: cleanOverride.owner || (rtoMatch ? rtoMatch.owner : 'Pending Verification') } : {}),
+      ...(cleanOverride ? { phone: cleanOverride.phone || (rtoMatch ? rtoMatch.phone : '') } : {}),
+      ...(cleanOverride ? { fine: cleanOverride.fine } : {}),
+    };
+
     setChallans((prev) =>
-      prev.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              id: newId,
-              status: 'UNPAID',
-            }
-          : c
-      )
+      prev.map((c) => (c.id === id ? { ...c, ...patchPayload } : c))
     );
     try {
-      await supabasePatch('challans', `?id=eq.${encodeURIComponent(id)}`, {
-        id: newId,
-        status: 'UNPAID',
-      });
+      await supabasePatch('challans', `?id=eq.${encodeURIComponent(id)}`, patchPayload);
     } catch (err) {
       console.error('Supabase approve error:', err);
     }
-    showMessage('Challan approved and saved to cloud. You can now send proof via WhatsApp.');
+    showMessage(`Challan approved (${patchPayload.plate || newId}) and saved to cloud.`);
+  };
+
+  const handleToggleOfficerStatus = async (officer) => {
+    const nextStatus = officer.status === 'Active' ? 'Inactive' : 'Active';
+    setOfficers((prev) =>
+      prev.map((o) => (o.id === officer.id ? { ...o, status: nextStatus } : o))
+    );
+    try {
+      await supabasePatch('officers', `?id=eq.${encodeURIComponent(officer.id)}`, {
+        status: nextStatus,
+      });
+    } catch (err) {
+      console.error('Supabase officer status error:', err);
+    }
+    showMessage(`Officer ${officer.id} is now ${nextStatus}.`);
   };
 
   const handleSendProofWhatsApp = (challan) => {
@@ -620,18 +643,18 @@ export default function App() {
     const lines = [
       `*DR. AIT — CIVICGUARD E-CHALLAN NOTICE*`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
-      `• *Challan ID:* ${challan.id}`,
-      `• *Vehicle No.:* ${challan.plate}`,
-      `• *Owner:* ${challan.owner || 'Pending Verification'}`,
-      `• *Offense:* ${challan.offense}`,
-      `• *Location:* ${challan.location}`,
-      `• *Date & Time:* ${challan.date}`,
-      `• *Fine Amount:* Rs. ${challan.fine}.00`,
-      `• *Status:* ${challan.status}`,
+      `- *Challan ID:* ${challan.id}`,
+      `- *Vehicle No.:* ${challan.plate}`,
+      `- *Owner:* ${challan.owner || 'Pending Verification'}`,
+      `- *Offense:* ${challan.offense}`,
+      `- *Location:* ${challan.location}`,
+      `- *Date & Time:* ${challan.date}`,
+      `- *Fine Amount:* Rs. ${challan.fine}.00`,
+      `- *Status:* ${challan.status}`,
       ``,
-      challan.evidence_url ? `📸 *Evidence Photo:* ${challan.evidence_url}` : `📸 *Evidence Photo:* Log in to portal to view`,
-      challan.pdf_url ? `📄 *Challan PDF:* ${challan.pdf_url}` : `📄 *Challan PDF:* Available inside portal`,
-      `🌐 *View & Pay Online:* https://civicguard-portal.vercel.app`,
+      challan.evidence_url ? `*Evidence Photo:* ${challan.evidence_url}` : `*Evidence Photo:* Log in to portal to view`,
+      challan.pdf_url ? `*Challan PDF:* ${challan.pdf_url}` : `*Challan PDF:* Available inside portal`,
+      `*View & Pay Online:* https://civicguard-portal.vercel.app`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
       `Please clear the fine within 15 days to avoid escalation. — CivicGuard Control Room, Dr. AIT`,
     ];
@@ -1167,10 +1190,10 @@ export default function App() {
                             <td className="px-3 py-2 border border-slate-300 flex gap-2">
                               <button
                                 type="button"
-                                onClick={() => handleApprovePending(c.id)}
+                                onClick={() => openProofModal(c)}
                                 className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-2.5 py-1 font-bold"
                               >
-                                <CheckCircle2 className="w-3 h-3" /> Approve
+                                <CheckCircle2 className="w-3 h-3" /> Review &amp; Approve
                               </button>
                               <button
                                 type="button"
@@ -1368,6 +1391,7 @@ export default function App() {
                           <th className="px-3 py-2 border border-slate-300">Name</th>
                           <th className="px-3 py-2 border border-slate-300">Zone</th>
                           <th className="px-3 py-2 border border-slate-300">Status</th>
+                          <th className="px-3 py-2 border border-slate-300">Action</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1376,7 +1400,22 @@ export default function App() {
                             <td className="px-3 py-2 border border-slate-300 font-mono font-bold">{o.id}</td>
                             <td className="px-3 py-2 border border-slate-300">{o.name}</td>
                             <td className="px-3 py-2 border border-slate-300">{o.zone}</td>
-                            <td className="px-3 py-2 border border-slate-300 font-bold text-green-700">{o.status}</td>
+                            <td className={`px-3 py-2 border border-slate-300 font-bold ${o.status === 'Active' ? 'text-green-700' : 'text-red-700'}`}>
+                              {o.status}
+                            </td>
+                            <td className="px-3 py-2 border border-slate-300">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleOfficerStatus(o)}
+                                className={`px-2.5 py-1 font-bold text-[10px] text-white ${
+                                  o.status === 'Active'
+                                    ? 'bg-red-700 hover:bg-red-800'
+                                    : 'bg-green-700 hover:bg-green-800'
+                                }`}
+                              >
+                                {o.status === 'Active' ? 'Inactivate' : 'Activate'}
+                              </button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1522,7 +1561,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        handleApprovePending(selectedProof.id);
+                        handleApprovePending(selectedProof.id, rectifyForm);
                         setSelectedProof(null);
                       }}
                       className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 font-bold"
