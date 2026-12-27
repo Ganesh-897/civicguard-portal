@@ -689,7 +689,7 @@ export default function App() {
     const cleanPhone = (challan.phone || '').replace(/\D/g, '');
     const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
     const lines = [
-      `*DR. AIT — CIVICGUARD E-CHALLAN NOTICE*`,
+      `*DR. AIT — CIVICGUARD OFFICIAL E-CHALLAN NOTICE*`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
       `- *Challan ID:* ${challan.id}`,
       `- *Vehicle No.:* ${challan.plate}`,
@@ -700,8 +700,9 @@ export default function App() {
       `- *Fine Amount:* Rs. ${challan.fine}.00`,
       `- *Status:* ${challan.status}`,
       ``,
-      challan.evidence_url ? `*Evidence Photo:* ${challan.evidence_url}` : `*Evidence Photo:* Log in to portal to view`,
-      challan.pdf_url ? `*Challan PDF:* ${challan.pdf_url}` : `*Challan PDF:* Open portal & click "Official PDF / Print"`,
+      challan.pdf_url
+        ? `*Download Official E-Challan PDF:* ${challan.pdf_url}`
+        : `*Official E-Challan PDF:* Log in to portal & click "Official PDF" to download`,
       `*View & Pay Online:* https://civicguard-portal.vercel.app`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
       `Please clear the fine within 15 days to avoid escalation. — CivicGuard Control Room, Dr. AIT`,
@@ -716,61 +717,186 @@ export default function App() {
       window.open(challan.pdf_url, '_blank', 'noopener,noreferrer');
       return;
     }
-    const win = window.open('', '_blank', 'width=820,height=960');
+    const win = window.open('', '_blank', 'width=860,height=1050');
     if (!win) {
       showMessage('Please allow pop-ups to generate the Official E-Challan PDF.');
       return;
     }
+    const origin = window.location.origin;
+    const rawPhone = (challan.phone || '').replace(/\D/g, '');
+    const maskedPhone = rawPhone.length >= 4 ? `+91 XXXXX ${rawPhone.slice(-4)}` : 'N/A';
+    const isPaid = challan.status === 'PAID';
+    const statusLabel = isPaid ? 'PAID (CLEARED)' : 'UNPAID (ISSUED)';
+    const statusBg = isPaid ? '#15803D' : '#C81E1E';
+    const rtoMatch = rtoRecords.find(
+      (r) => r.plate.toUpperCase().replace(/\s+/g, '') === (challan.plate || '').toUpperCase().replace(/\s+/g, '')
+    );
+    const rtoOffice = rtoMatch?.rto || 'Bengaluru / Karnataka RTO';
+    const vehicleType = challan.vehicle_type || challan.vehicleType || rtoMatch?.model || 'Two-Wheeler / Vehicle';
+    const fineVal = Number(challan.fine || 500).toFixed(2);
+    const payUrl = 'https://civicguard-portal.vercel.app';
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(payUrl + '?challan=' + challan.id)}`;
     const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>E-Challan ${challan.id}</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 24px; color: #1e293b; }
-    .box { border: 2px solid #0B3C5D; padding: 20px; }
-    .header { text-align: center; border-bottom: 2px solid #0B3C5D; padding-bottom: 12px; margin-bottom: 16px; }
-    .header h1 { margin: 0; font-size: 20px; color: #0B3C5D; }
-    .header p { margin: 4px 0 0; font-size: 12px; color: #475569; }
-    .badge { display: inline-block; margin-top: 8px; padding: 4px 12px; font-size: 11px; font-weight: bold; color: #fff; background: ${challan.status === 'PAID' ? '#15803D' : '#B91C1C'}; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-    th { background: #f1f5f9; width: 32%; color: #0B3C5D; }
-    .evidence { margin-top: 16px; text-align: center; border: 1px solid #cbd5e1; padding: 10px; background: #f8fafc; }
-    .evidence img { max-width: 100%; max-height: 320px; object-fit: contain; }
-    .footer { margin-top: 18px; font-size: 11px; color: #475569; text-align: center; border-top: 1px solid #cbd5e1; padding-top: 10px; }
-    @media print { .no-print { display: none; } }
+    @page { size: A4; margin: 10mm; }
+    * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+    body { margin: 0; padding: 18px; background: #e2e8f0; color: #111827; }
+    .sheet { max-width: 794px; margin: 0 auto; background: #fff; padding: 24px 28px; border: 1px solid #cbd5e1; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-bottom: 1.5px solid #0B3C5D; padding-bottom: 12px; }
+    .logo { width: 78px; height: 78px; object-fit: contain; border-radius: 50%; border: 1.5px solid #0B3C5D; padding: 2px; background: #fff; }
+    .title { flex: 1; text-align: center; }
+    .title h1 { margin: 0; font-size: 28px; font-weight: 900; color: #0B3C5D; letter-spacing: 0.5px; }
+    .title h2 { margin: 3px 0 6px; font-size: 13px; font-weight: 800; color: #0B3C5D; letter-spacing: 0.3px; }
+    .title .inst { font-size: 12px; font-weight: 800; color: #111827; }
+    .title .sub { font-size: 10px; color: #334155; margin-top: 2px; }
+    .codes { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 102px; }
+    .barcode { width: 96px; height: 22px; background: repeating-linear-gradient(90deg, #111 0 2px, #fff 2px 4px, #111 4px 5px, #fff 5px 8px, #111 8px 11px, #fff 11px 13px); }
+    .qr-top { width: 66px; height: 66px; border: 1px solid #cbd5e1; padding: 2px; }
+    .meta-bar { display: grid; grid-template-columns: repeat(4, 1fr); border: 1.5px solid #64748b; border-radius: 6px; background: #f1f5f9; margin: 14px 0 18px; overflow: hidden; }
+    .meta-cell { padding: 8px 10px; text-align: center; border-right: 1px solid #94a3b8; }
+    .meta-cell:last-child { border-right: none; }
+    .meta-lbl { font-size: 10px; font-weight: 700; color: #334155; margin-bottom: 3px; text-transform: uppercase; }
+    .meta-val { font-size: 12px; font-weight: 900; color: #0f172a; }
+    .status-pill { display: inline-block; padding: 3px 10px; border-radius: 99px; background: ${statusBg}; color: #fff; font-size: 10.5px; font-weight: 800; }
+    .sec-title { font-size: 12.5px; font-weight: 900; color: #0f172a; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 0.3px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    td, th { border: 1px solid #94a3b8; padding: 6.5px 10px; text-align: left; }
+    .lbl { width: 32%; background: #f1f5f9; font-weight: 600; color: #1e293b; }
+    .ev-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; margin-top: 10px; }
+    .ev-box { border: 1.5px solid #64748b; border-radius: 6px; overflow: hidden; background: #f8fafc; }
+    .ev-head { background: #e2e8f0; border-bottom: 1px solid #94a3b8; text-align: center; font-size: 10.5px; font-weight: 800; color: #0f172a; padding: 5px; text-transform: uppercase; }
+    .ev-body { height: 175px; display: flex; align-items: center; justify-content: center; padding: 6px; position: relative; background: #fff; }
+    .ev-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .ts-badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.72); color: #fff; font-size: 9px; font-weight: 700; padding: 2px 6px; }
+    .plate-card { border: 2px solid #1e293b; border-radius: 6px; padding: 12px 18px; background: #f8fafc; text-align: center; }
+    .plate-card .pnum { font-family: monospace; font-size: 22px; font-weight: 900; letter-spacing: 2px; color: #0f172a; }
+    .plate-card .psub { font-size: 9px; font-weight: 700; color: #64748b; margin-top: 4px; text-transform: uppercase; }
+    .amt-row td { background: #f1f5f9; font-weight: 900; font-size: 13px; border-top: 2px solid #0B3C5D; border-bottom: 2px solid #0B3C5D; }
+    .footer-grid { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 20px; padding-top: 10px; border-top: 1px solid #cbd5e1; }
+    .sig-wrap { display: flex; align-items: center; gap: 12px; font-size: 11px; }
+    .stamp { width: 68px; height: 68px; border-radius: 50%; border: 2px dashed #475569; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 7.5px; font-weight: 800; color: #334155; transform: rotate(-8deg); line-height: 1.2; }
+    .pay-box { display: flex; align-items: center; gap: 10px; text-align: right; font-size: 10.5px; }
+    .qr-bot { width: 68px; height: 68px; border: 1px solid #94a3b8; padding: 2px; }
+    .disclaimer { margin-top: 10px; font-size: 9.5px; color: #334155; line-height: 1.4; }
+    .actions { text-align: center; margin-top: 14px; }
+    .btn { background: #0B3C5D; color: #fff; border: none; padding: 10px 22px; font-size: 13px; font-weight: 800; border-radius: 4px; cursor: pointer; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { border: none; box-shadow: none; padding: 0; }
+      .actions { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="box">
-    <div class="header">
-      <h1>DR. AMBEDKAR INSTITUTE OF TECHNOLOGY, BENGALURU</h1>
-      <p>CIVICGUARD — AUTOMATED SOLID WASTE VIOLATION E-CHALLAN NOTICE</p>
-      <p>Outer Ring Road, Mallathahalli, Bengaluru – 560056 | Sec 431 KMC Act</p>
-      <span class="badge">STATUS: ${challan.status}</span>
+  <div class="sheet">
+    <div class="top">
+      <img class="logo" src="${origin}/images/images1.jpg" alt="Dr. AIT Logo" onerror="this.style.display='none'" />
+      <div class="title">
+        <h1>CIVICGUARD</h1>
+        <h2>AUTOMATED SOLID WASTE VIOLATION E-CHALLAN</h2>
+        <div class="inst">DR. AMBEDKAR INSTITUTE OF TECHNOLOGY (Dr. AIT)</div>
+        <div class="sub">CAMPUS &amp; MUNICIPAL PERIMETER ENFORCEMENT DIVISION<br/>BENGALURU, KARNATAKA | ENFORCEMENT NOTICE</div>
+      </div>
+      <div class="codes">
+        <div class="barcode"></div>
+        <img class="qr-top" src="${qrSrc}" alt="QR Code" />
+      </div>
     </div>
+
+    <div class="meta-bar">
+      <div class="meta-cell">
+        <div class="meta-lbl">Challan No:</div>
+        <div class="meta-val">${challan.id}</div>
+      </div>
+      <div class="meta-cell">
+        <div class="meta-lbl">Status:</div>
+        <div><span class="status-pill">${statusLabel}</span></div>
+      </div>
+      <div class="meta-cell">
+        <div class="meta-lbl">Date &amp; Time:</div>
+        <div class="meta-val">${challan.date}</div>
+      </div>
+      <div class="meta-cell">
+        <div class="meta-lbl">Payment Due:</div>
+        <div class="meta-val">15 Days from Issue</div>
+      </div>
+    </div>
+
+    <div class="sec-title">1. Violator &amp; Vehicle Details</div>
     <table>
-      <tr><th>Challan Number</th><td><strong>${challan.id}</strong></td></tr>
-      <tr><th>Vehicle Reg. No.</th><td><strong>${challan.plate}</strong></td></tr>
-      <tr><th>Registered Owner</th><td>${challan.owner || 'Pending Verification'}</td></tr>
-      <tr><th>Mobile Number</th><td>${challan.phone || 'N/A'}</td></tr>
-      <tr><th>Violation / Offense</th><td>${challan.offense}</td></tr>
-      <tr><th>Location &amp; Camera</th><td>${challan.location}</td></tr>
-      <tr><th>Date &amp; Time</th><td>${challan.date}</td></tr>
-      <tr><th>AI Confidence</th><td>${challan.confidence}</td></tr>
-      <tr><th>Total Fine Amount</th><td><strong style="color:#B91C1C;">Rs. ${challan.fine}.00</strong></td></tr>
+      <tr><td class="lbl">Vehicle Reg. No.:</td><td><strong>${challan.plate}</strong></td></tr>
+      <tr><td class="lbl">Vehicle Type:</td><td>${vehicleType}</td></tr>
+      <tr><td class="lbl">Owner Name:</td><td>${challan.owner || 'Pending Verification'}</td></tr>
+      <tr><td class="lbl">Mobile No.:</td><td>${maskedPhone}</td></tr>
+      <tr><td class="lbl">RTO Registered:</td><td>${rtoOffice}</td></tr>
     </table>
-    <div class="evidence">
-      <div style="font-size:11px; font-weight:bold; color:#0B3C5D; margin-bottom:6px;">TIMESTAMPED CAMERA EVIDENCE PROOF</div>
-      ${challan.evidence_url ? `<img src="${challan.evidence_url}" alt="Evidence Proof" />` : '<p>Evidence photo attached inside CivicGuard portal.</p>'}
+
+    <div class="sec-title">2. Violation &amp; Evidence Details</div>
+    <table>
+      <tr><td class="lbl">Offense:</td><td>${challan.offense}<br/><span style="font-size:10.5px;color:#475569;">(Sec 431 KMC Act / Campus Bylaws)</span></td></tr>
+      <tr><td class="lbl">Location / Camera ID:</td><td>${challan.location}</td></tr>
+      <tr><td class="lbl">Detection Verification:</td><td>Automated AI Event Classification (${challan.confidence} Confidence)</td></tr>
+    </table>
+
+    <div class="ev-grid">
+      <div class="ev-box">
+        <div class="ev-head">Evidence Snapshot - Detected Offense</div>
+        <div class="ev-body">
+          ${challan.evidence_url ? `<span class="ts-badge">${challan.date}</span><img src="${challan.evidence_url}" alt="Evidence Snapshot" />` : '<div style="font-size:11px;color:#64748b;">Evidence snapshot logged in CivicGuard portal.</div>'}
+        </div>
+      </div>
+      <div class="ev-box">
+        <div class="ev-head">License Plate / OCR Record</div>
+        <div class="ev-body">
+          <div class="plate-card">
+            <div class="pnum">${challan.plate}</div>
+            <div class="psub">Verified Reg. Number • Dr. AIT Node</div>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="footer">
-      <p>Please pay online at <strong>civicguard-portal.vercel.app</strong> within 15 days to avoid escalation.</p>
-      <p>This is a computer-generated official E-Challan notice. • CivicGuard Control Room</p>
+
+    <div class="sec-title">3. Penalty Summary</div>
+    <table>
+      <tr><td>Violation: Illegal Dumping of Solid Waste (First Offense)</td><td style="text-align:right;width:140px;">₹ ${fineVal}</td></tr>
+      <tr><td>Processing &amp; Administrative Charges</td><td style="text-align:right;">₹ 0.00</td></tr>
+      <tr class="amt-row"><td>TOTAL PAYABLE AMOUNT:</td><td style="text-align:right;">₹ ${fineVal}</td></tr>
+      <tr><td colspan="2" style="font-size:11px;">Status: <strong>${challan.status}</strong></td></tr>
+    </table>
+
+    <div class="footer-grid">
+      <div class="sig-wrap">
+        <div>
+          <div style="font-weight:800;font-size:10.5px;">AUTHORIZED DIGITAL SIGNATURE</div>
+          <div style="font-weight:900;font-size:11.5px;margin-top:2px;">CHIEF ENFORCEMENT OFFICER</div>
+          <div>CivicGuard Enforcement Division</div>
+          <div>Dr. Ambedkar Institute of Technology, Bengaluru</div>
+        </div>
+        <div class="stamp">
+          <span>CIVICGUARD</span>
+          <span style="border-top:1px solid #475569;border-bottom:1px solid #475569;padding:1px 3px;margin:2px 0;">DIGITALLY<br/>VERIFIED</span>
+          <span>DR. AIT</span>
+        </div>
+      </div>
+      <div class="pay-box">
+        <div>
+          <div style="font-weight:900;font-size:11px;">SCAN TO PAY / VIEW CHALLAN</div>
+          <div style="color:#0B3C5D;font-weight:700;">civicguard-portal.vercel.app</div>
+        </div>
+        <img class="qr-bot" src="${qrSrc}" alt="Scan to Pay QR" />
+      </div>
+    </div>
+
+    <div class="disclaimer">
+      This is an official computer-generated e-challan issued by the CivicGuard Enforcement Unit at Dr. Ambedkar Institute of Technology, Bengaluru. Physical signature not required. Please clear the outstanding fine within 15 days of issue to avoid administrative action and penalty escalation under Institutional &amp; Municipal Sanitation Rules.
     </div>
   </div>
-  <div class="no-print" style="text-align:center; margin-top:16px;">
-    <button onclick="window.print()" style="background:#0B3C5D; color:#fff; border:none; padding:10px 20px; font-weight:bold; cursor:pointer;">Download / Save as PDF</button>
+
+  <div class="actions">
+    <button class="btn" onclick="window.print()">Download / Save as Official PDF</button>
   </div>
 </body>
 </html>`;
