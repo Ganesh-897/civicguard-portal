@@ -30,6 +30,47 @@ async function supabaseFetch(table, query = '') {
   return res.json();
 }
 
+async function supabaseInsert(table, payload) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+      Prefer: 'resolution=merge-duplicates',
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Supabase insert error: ${res.status}`);
+  return true;
+}
+
+async function supabasePatch(table, query, payload) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Supabase patch error: ${res.status}`);
+  return true;
+}
+
+async function supabaseDelete(table, query) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
+    method: 'DELETE',
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    },
+  });
+  if (!res.ok) throw new Error(`Supabase delete error: ${res.status}`);
+  return true;
+}
+
 // --- Official Dr. AIT Circular Emblem (Loads real logo URL first, SVG fallback) ---
 function DrAitLogo({ size = 58 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -489,83 +530,129 @@ export default function App() {
       const savedPwd = userPasswords[q];
       const validUserPwd =
         (savedPwd && pwd === savedPwd) ||
-        (!savedPwd && rtoMatch && rtoMatch.phone && pwd === rtoMatch.phone.slice(-4));
+        (!savedPwd && rtoMatch && pwd === 'user@123');
 
-      if (!validUserPwd) {
-        setLoginError('Invalid Vehicle Number or Password. (Demo: KA19EQ1316 / user@123)');
+      if (!rtoMatch || !validUserPwd) {
+        setLoginError('Invalid Vehicle Reg. No. or Password.');
         return;
       }
+
       setLoggedRole('user');
       setLoggedUserQuery(q);
-      setActiveTab('my_challans');
+      setActiveTab('user');
       setShowLoginModal(false);
-      showMessage(`Signed in with Vehicle ${q}`);
+      showMessage(`Signed in as Vehicle Owner (${q})`);
     }
   };
 
-  const handlePayFine = (id) => {
+  const handlePayFine = async (id) => {
     setChallans((prev) =>
       prev.map((c) => (c.id === id ? { ...c, status: 'PAID' } : c))
     );
+    try {
+      await supabasePatch('challans', `?id=eq.${encodeURIComponent(id)}`, { status: 'PAID' });
+    } catch (err) {
+      console.error('Supabase pay error:', err);
+    }
     showMessage(`Payment confirmed for E-Challan ${id}.`);
   };
 
-  const handleApprovePending = (id) => {
+  const handleApprovePending = async (id) => {
+    const newId = id.replace('PENDING-', 'CG-AIT-2026-');
     setChallans((prev) =>
       prev.map((c) =>
         c.id === id
           ? {
               ...c,
-              id: c.id.replace('PENDING-', 'CG-AIT-2026-'),
+              id: newId,
               status: 'UNPAID',
             }
           : c
       )
     );
-    showMessage('Challan approved and issued.');
+    try {
+      await supabasePatch('challans', `?id=eq.${encodeURIComponent(id)}`, {
+        id: newId,
+        status: 'UNPAID',
+      });
+    } catch (err) {
+      console.error('Supabase approve error:', err);
+    }
+    showMessage('Challan approved and saved to cloud. You can now send proof via WhatsApp.');
   };
 
-  const handleRejectPending = (id) => {
-    setChallans((prev) => prev.filter((c) => c.id !== id));
-    showMessage('Pending detection rejected and removed.');
+  const handleSendProofWhatsApp = (challan) => {
+    const cleanPhone = (challan.phone || '').replace(/\D/g, '');
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const msg =
+      `CivicGuard Enforcement Notice: E-Challan ${challan.id} of Rs. ${challan.fine} ` +
+      `issued for ${challan.offense} linked to vehicle ${challan.plate} at ${challan.location}.\n` +
+      (challan.evidence_url ? `Evidence Proof: ${challan.evidence_url}` : 'Please log in to the portal to view proof and pay.');
+    const encoded = encodeURIComponent(msg);
+    const url = waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleDeleteChallan = (id) => {
+  const handleRejectPending = async (id) => {
     setChallans((prev) => prev.filter((c) => c.id !== id));
+    try {
+      await supabaseDelete('challans', `?id=eq.${encodeURIComponent(id)}`);
+    } catch (err) {
+      console.error('Supabase reject error:', err);
+    }
+    showMessage('Pending detection rejected and deleted from cloud.');
+  };
+
+  const handleDeleteChallan = async (id) => {
+    setChallans((prev) => prev.filter((c) => c.id !== id));
+    try {
+      await supabaseDelete('challans', `?id=eq.${encodeURIComponent(id)}`);
+    } catch (err) {
+      console.error('Supabase delete error:', err);
+    }
     showMessage(`Challan ${id} deleted.`);
   };
 
-  const handleAddRto = (e) => {
+  const handleAddRto = async (e) => {
     e.preventDefault();
     if (!rtoForm.plate || !rtoForm.owner) return;
-    setRtoRecords((prev) => [
-      { ...rtoForm, plate: rtoForm.plate.toUpperCase().replace(/\s+/g, '') },
-      ...prev,
-    ]);
+    const newRecord = {
+      ...rtoForm,
+      plate: rtoForm.plate.toUpperCase().replace(/\s+/g, ''),
+    };
+    setRtoRecords((prev) => [newRecord, ...prev]);
     setRtoForm({ plate: '', owner: '', phone: '', model: '', rto: '' });
-    showMessage('RTO vehicle record added.');
+    try {
+      await supabaseInsert('rto_records', newRecord);
+    } catch (err) {
+      console.error('Supabase RTO insert error:', err);
+    }
+    showMessage('RTO vehicle record saved to cloud.');
   };
 
-  const handleAddOfficer = (e) => {
+  const handleAddOfficer = async (e) => {
     e.preventDefault();
     if (!officerForm.id || !officerForm.name || !officerForm.password) {
       showMessage('Please enter Officer ID, Full Name, and Password.');
       return;
     }
     const newId = officerForm.id.trim();
-    setOfficers((prev) => [
-      ...prev,
-      {
-        id: newId,
-        name: officerForm.name.trim(),
-        badge: `CG-OFF-${Math.floor(100 + Math.random() * 900)}`,
-        zone: officerForm.zone || 'Zone-01 Perimeter',
-        status: 'Active',
-      },
-    ]);
+    const newOfficer = {
+      id: newId,
+      name: officerForm.name.trim(),
+      badge: `CG-OFF-${Math.floor(100 + Math.random() * 900)}`,
+      zone: officerForm.zone || 'Zone-01 Perimeter',
+      status: 'Active',
+    };
+    setOfficers((prev) => [...prev, newOfficer]);
     setOfficerPasswords((prev) => ({ ...prev, [newId]: officerForm.password.trim() }));
     setOfficerForm({ id: '', name: '', zone: '', password: '' });
-    showMessage(`Campus Officer account (${newId}) created with custom password.`);
+    try {
+      await supabaseInsert('officers', newOfficer);
+    } catch (err) {
+      console.error('Supabase officer insert error:', err);
+    }
+    showMessage(`Campus Officer account (${newId}) saved to cloud.`);
   };
 
   const handleChangeAdminPassword = (e) => {
@@ -1078,6 +1165,7 @@ export default function App() {
                         <th className="px-3 py-2 border border-slate-300">Owner</th>
                         <th className="px-3 py-2 border border-slate-300">Fine</th>
                         <th className="px-3 py-2 border border-slate-300">Status</th>
+                        <th className="px-3 py-2 border border-slate-300">Proof</th>
                         {loggedRole === 'admin' && <th className="px-3 py-2 border border-slate-300">Admin</th>}
                       </tr>
                     </thead>
@@ -1098,6 +1186,15 @@ export default function App() {
                             >
                               {c.status}
                             </span>
+                          </td>
+                          <td className="px-3 py-2 border border-slate-300">
+                            <button
+                              type="button"
+                              onClick={() => handleSendProofWhatsApp(c)}
+                              className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-2.5 py-1 font-bold text-[10px]"
+                            >
+                              Send Proof
+                            </button>
                           </td>
                           {loggedRole === 'admin' && (
                             <td className="px-3 py-2 border border-slate-300">
@@ -1358,6 +1455,14 @@ export default function App() {
                     className="inline-flex items-center gap-1 bg-[#15803D] hover:bg-green-700 text-white px-4 py-1.5 font-bold"
                   >
                     Pay Fine Now
+                  </button>
+                ) : (loggedRole === 'admin' || loggedRole === 'officer') && selectedProof.status !== 'PENDING' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSendProofWhatsApp(selectedProof)}
+                    className="inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white px-4 py-1.5 font-bold"
+                  >
+                    Send Proof (WhatsApp)
                   </button>
                 ) : null}
               </div>
