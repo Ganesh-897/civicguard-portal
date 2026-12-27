@@ -17,7 +17,7 @@ import {
 
 // --- Supabase Cloud Database Connection (Zero-dependency REST API) ---
 const SUPABASE_URL = 'https://mmyrudvjawqfupvjgajq.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dC79UmrDaJy2vc5Smsgwzw_idcnCF-X';
+const SUPABASE_PUBLISHABLE_KEY = 'PASTE_YOUR_PUBLISHABLE_KEY_HERE';
 
 async function supabaseFetch(table, query = '') {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${query}`, {
