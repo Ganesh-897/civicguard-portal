@@ -624,17 +624,18 @@ export default function App() {
 
   const handleToggleOfficerStatus = async (officer) => {
     const nextStatus = officer.status === 'Active' ? 'Inactive' : 'Active';
-    setOfficers((prev) =>
-      prev.map((o) => (o.id === officer.id ? { ...o, status: nextStatus } : o))
-    );
     try {
       await supabasePatch('officers', `?id=eq.${encodeURIComponent(officer.id)}`, {
         status: nextStatus,
       });
+      setOfficers((prev) =>
+        prev.map((o) => (o.id === officer.id ? { ...o, status: nextStatus } : o))
+      );
+      showMessage(`Officer ${officer.id} is now ${nextStatus}.`);
     } catch (err) {
       console.error('Supabase officer status error:', err);
+      showMessage(`Failed to update officer status in Supabase: ${err.message}`);
     }
-    showMessage(`Officer ${officer.id} is now ${nextStatus}.`);
   };
 
   const handleSendProofWhatsApp = (challan) => {
@@ -690,14 +691,15 @@ export default function App() {
       ...rtoForm,
       plate: rtoForm.plate.toUpperCase().replace(/\s+/g, ''),
     };
-    setRtoRecords((prev) => [newRecord, ...prev]);
-    setRtoForm({ plate: '', owner: '', phone: '', model: '', rto: '' });
     try {
       await supabaseInsert('rto_records', newRecord);
+      setRtoRecords((prev) => [newRecord, ...prev]);
+      setRtoForm({ plate: '', owner: '', phone: '', model: '', rto: '' });
+      showMessage('RTO vehicle record saved to cloud.');
     } catch (err) {
       console.error('Supabase RTO insert error:', err);
+      showMessage(`Failed to save RTO record to Supabase: ${err.message}`);
     }
-    showMessage('RTO vehicle record saved to cloud.');
   };
 
   const handleAddOfficer = async (e) => {
@@ -715,15 +717,16 @@ export default function App() {
       status: 'Active',
       password: officerForm.password.trim(),
     };
-    setOfficers((prev) => [...prev, newOfficer]);
-    setOfficerPasswords((prev) => ({ ...prev, [newId]: officerForm.password.trim() }));
-    setOfficerForm({ id: '', name: '', zone: '', password: '' });
     try {
       await supabaseInsert('officers', newOfficer);
+      setOfficers((prev) => [...prev, newOfficer]);
+      setOfficerPasswords((prev) => ({ ...prev, [newId]: officerForm.password.trim() }));
+      setOfficerForm({ id: '', name: '', zone: '', password: '' });
+      showMessage(`Campus Officer account (${newId}) saved to cloud.`);
     } catch (err) {
       console.error('Supabase officer insert error:', err);
+      showMessage(`Failed to save officer to Supabase: ${err.message}`);
     }
-    showMessage(`Campus Officer account (${newId}) saved to cloud.`);
   };
 
   const handleChangeAdminPassword = (e) => {
