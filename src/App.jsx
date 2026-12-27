@@ -701,7 +701,7 @@ export default function App() {
       `- *Status:* ${challan.status}`,
       ``,
       challan.evidence_url ? `*Evidence Photo:* ${challan.evidence_url}` : `*Evidence Photo:* Log in to portal to view`,
-      challan.pdf_url ? `*Challan PDF:* ${challan.pdf_url}` : `*Challan PDF:* Available inside portal`,
+      challan.pdf_url ? `*Challan PDF:* ${challan.pdf_url}` : `*Challan PDF:* Open portal & click "Official PDF / Print"`,
       `*View & Pay Online:* https://civicguard-portal.vercel.app`,
       `━━━━━━━━━━━━━━━━━━━━━━━━`,
       `Please clear the fine within 15 days to avoid escalation. — CivicGuard Control Room, Dr. AIT`,
@@ -709,6 +709,74 @@ export default function App() {
     const encoded = encodeURIComponent(lines.join('\n'));
     const url = waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenOfficialPdf = (challan) => {
+    if (challan.pdf_url) {
+      window.open(challan.pdf_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const win = window.open('', '_blank', 'width=820,height=960');
+    if (!win) {
+      showMessage('Please allow pop-ups to generate the Official E-Challan PDF.');
+      return;
+    }
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>E-Challan ${challan.id}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #1e293b; }
+    .box { border: 2px solid #0B3C5D; padding: 20px; }
+    .header { text-align: center; border-bottom: 2px solid #0B3C5D; padding-bottom: 12px; margin-bottom: 16px; }
+    .header h1 { margin: 0; font-size: 20px; color: #0B3C5D; }
+    .header p { margin: 4px 0 0; font-size: 12px; color: #475569; }
+    .badge { display: inline-block; margin-top: 8px; padding: 4px 12px; font-size: 11px; font-weight: bold; color: #fff; background: ${challan.status === 'PAID' ? '#15803D' : '#B91C1C'}; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; width: 32%; color: #0B3C5D; }
+    .evidence { margin-top: 16px; text-align: center; border: 1px solid #cbd5e1; padding: 10px; background: #f8fafc; }
+    .evidence img { max-width: 100%; max-height: 320px; object-fit: contain; }
+    .footer { margin-top: 18px; font-size: 11px; color: #475569; text-align: center; border-top: 1px solid #cbd5e1; padding-top: 10px; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="header">
+      <h1>DR. AMBEDKAR INSTITUTE OF TECHNOLOGY, BENGALURU</h1>
+      <p>CIVICGUARD — AUTOMATED SOLID WASTE VIOLATION E-CHALLAN NOTICE</p>
+      <p>Outer Ring Road, Mallathahalli, Bengaluru – 560056 | Sec 431 KMC Act</p>
+      <span class="badge">STATUS: ${challan.status}</span>
+    </div>
+    <table>
+      <tr><th>Challan Number</th><td><strong>${challan.id}</strong></td></tr>
+      <tr><th>Vehicle Reg. No.</th><td><strong>${challan.plate}</strong></td></tr>
+      <tr><th>Registered Owner</th><td>${challan.owner || 'Pending Verification'}</td></tr>
+      <tr><th>Mobile Number</th><td>${challan.phone || 'N/A'}</td></tr>
+      <tr><th>Violation / Offense</th><td>${challan.offense}</td></tr>
+      <tr><th>Location &amp; Camera</th><td>${challan.location}</td></tr>
+      <tr><th>Date &amp; Time</th><td>${challan.date}</td></tr>
+      <tr><th>AI Confidence</th><td>${challan.confidence}</td></tr>
+      <tr><th>Total Fine Amount</th><td><strong style="color:#B91C1C;">Rs. ${challan.fine}.00</strong></td></tr>
+    </table>
+    <div class="evidence">
+      <div style="font-size:11px; font-weight:bold; color:#0B3C5D; margin-bottom:6px;">TIMESTAMPED CAMERA EVIDENCE PROOF</div>
+      ${challan.evidence_url ? `<img src="${challan.evidence_url}" alt="Evidence Proof" />` : '<p>Evidence photo attached inside CivicGuard portal.</p>'}
+    </div>
+    <div class="footer">
+      <p>Please pay online at <strong>civicguard-portal.vercel.app</strong> within 15 days to avoid escalation.</p>
+      <p>This is a computer-generated official E-Challan notice. • CivicGuard Control Room</p>
+    </div>
+  </div>
+  <div class="no-print" style="text-align:center; margin-top:16px;">
+    <button onclick="window.print()" style="background:#0B3C5D; color:#fff; border:none; padding:10px 20px; font-weight:bold; cursor:pointer;">Download / Save as PDF</button>
+  </div>
+</body>
+</html>`;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
   };
 
   const handleRejectPending = async (id) => {
@@ -1600,22 +1668,19 @@ export default function App() {
                 </div>
               )}
               <div className="flex flex-wrap justify-end gap-2 pt-1">
-                {selectedProof.pdf_url && (
-                  <a
-                    href={selectedProof.pdf_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-3 py-1.5 font-bold"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Official PDF
-                  </a>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenOfficialPdf(selectedProof)}
+                  className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-3 py-1.5 font-bold"
+                >
+                  <Download className="w-3.5 h-3.5" /> Official PDF
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
                   className="inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 font-bold"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                  <Printer className="w-3.5 h-3.5" /> Print Page
                 </button>
                 {selectedProof.status === 'PENDING' && (loggedRole === 'admin' || loggedRole === 'officer') ? (
                   <>
