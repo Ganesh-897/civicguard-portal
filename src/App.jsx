@@ -1559,6 +1559,16 @@ export default function App() {
                 </div>
               )}
               <div className="flex flex-wrap justify-end gap-2 pt-1">
+                {selectedProof.pdf_url && (
+                  <a
+                    href={selectedProof.pdf_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-3 py-1.5 font-bold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Official PDF
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => window.print()}
