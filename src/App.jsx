@@ -501,6 +501,18 @@ export default function App() {
           setLoginError('Passwords do not match.');
           return;
         }
+
+        // Block sign up if the vehicle number already exists in rto_records
+        const existingRto = rtoRecords.find(
+          (r) => r.plate.toUpperCase().replace(/\s+/g, '') === q
+        );
+        if (existingRto) {
+          setLoginError(
+            `Vehicle ${q} is already registered. Please sign in or use "Forgot Password".`
+          );
+          return;
+        }
+
         const newUserRecord = {
           plate: q,
           owner: signupName.trim(),
@@ -512,15 +524,7 @@ export default function App() {
         supabaseInsert('rto_records', newUserRecord).catch((err) => {
           console.error('Supabase user signup error:', err);
         });
-        setRtoRecords((prev) => {
-          const exists = prev.some((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
-          if (exists) {
-            return prev.map((r) =>
-              r.plate.toUpperCase().replace(/\s+/g, '') === q ? { ...r, ...newUserRecord } : r
-            );
-          }
-          return [newUserRecord, ...prev];
-        });
+        setRtoRecords((prev) => [newUserRecord, ...prev]);
         setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
         setUserAuthMode('login');
         setLoginPin('');
