@@ -230,8 +230,8 @@ export default function App() {
   const [fontScale, setFontScale] = useState(1);
   const [slideIdx, setSlideIdx] = useState(0);
 
-  // Data state
-  const [challans, setChallans] = useState(INITIAL_CHALLANS);
+  // Data state (starts empty — loads live data from Supabase)
+  const [challans, setChallans] = useState([]);
   const [rtoRecords, setRtoRecords] = useState(INITIAL_RTO);
   const [officers, setOfficers] = useState(INITIAL_OFFICERS);
 
@@ -297,7 +297,7 @@ export default function App() {
     return () => clearInterval(sTimer);
   }, [loggedRole]);
 
-  // Fetch live data from Supabase on load
+  // Fetch live data from Supabase on load AND auto-refresh every 5 seconds
   useEffect(() => {
     async function loadCloudData() {
       if (!SUPABASE_PUBLISHABLE_KEY || SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) return;
@@ -307,14 +307,16 @@ export default function App() {
           supabaseFetch('rto_records', '?select=*'),
           supabaseFetch('officers', '?select=*'),
         ]);
-        if (dbChallans && dbChallans.length > 0) setChallans(dbChallans);
-        if (dbRto && dbRto.length > 0) setRtoRecords(dbRto);
-        if (dbOfficers && dbOfficers.length > 0) setOfficers(dbOfficers);
+        if (dbChallans) setChallans(dbChallans);
+        if (dbRto) setRtoRecords(dbRto);
+        if (dbOfficers) setOfficers(dbOfficers);
       } catch (err) {
         console.error('Supabase fetch error:', err);
       }
     }
     loadCloudData();
+    const pollTimer = setInterval(loadCloudData, 5000);
+    return () => clearInterval(pollTimer);
   }, []);
 
   const openLogin = (role) => {
