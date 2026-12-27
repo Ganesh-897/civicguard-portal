@@ -468,7 +468,7 @@ export default function App() {
       const officerMatch = officers.find(
         (o) => o.id.toLowerCase() === oid && o.status === 'Active'
       );
-      const expectedOfficerPwd = officerMatch ? officerPasswords[officerMatch.id] || 'drait@123' : null;
+      const expectedOfficerPwd = officerMatch ? (officerMatch.password || officerPasswords[officerMatch.id]) : null;
       if (officerMatch && expectedOfficerPwd && loginPin.trim() === expectedOfficerPwd) {
         setLoggedRole('officer');
         setActiveTab('pending');
@@ -713,6 +713,7 @@ export default function App() {
       badge: `CG-OFF-${Math.floor(100 + Math.random() * 900)}`,
       zone: officerForm.zone || 'Zone-01 Perimeter',
       status: 'Active',
+      password: officerForm.password.trim(),
     };
     setOfficers((prev) => [...prev, newOfficer]);
     setOfficerPasswords((prev) => ({ ...prev, [newId]: officerForm.password.trim() }));
