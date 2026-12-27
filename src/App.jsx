@@ -448,7 +448,7 @@ export default function App() {
     showMessage('Signed out successfully.');
   };
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
     setLoginSuccess('');
@@ -490,7 +490,7 @@ export default function App() {
       // --- USER SIGN UP ---
       if (userAuthMode === 'signup') {
         if (!q || !signupName.trim() || !signupPhone.trim() || !pwd) {
-          setLoginError('Please fill in all required registration fields.');
+          setLoginError('Please fill in all required fields to create an account.');
           return;
         }
         if (pwd.length < 6) {
@@ -502,10 +502,23 @@ export default function App() {
           return;
         }
 
-        // Block sign up if the vehicle number already exists in rto_records
-        const existingRto = rtoRecords.find(
+        // Block sign up if the vehicle number already exists (check local + live Supabase)
+        let existingRto = rtoRecords.find(
           (r) => r.plate.toUpperCase().replace(/\s+/g, '') === q
         );
+        if (!existingRto && SUPABASE_PUBLISHABLE_KEY && !SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) {
+          try {
+            const dbCheck = await supabaseFetch(
+              'rto_records',
+              `?plate=eq.${encodeURIComponent(q)}&select=plate`
+            );
+            if (Array.isArray(dbCheck) && dbCheck.length > 0) {
+              existingRto = dbCheck[0];
+            }
+          } catch (err) {
+            console.error('Supabase duplicate check error:', err);
+          }
+        }
         if (existingRto) {
           setLoginError(
             `Vehicle ${q} is already registered. Please sign in or use "Forgot Password".`
@@ -521,9 +534,13 @@ export default function App() {
           rto: 'Karnataka',
           password: pwd,
         };
-        supabaseInsert('rto_records', newUserRecord).catch((err) => {
+        try {
+          await supabaseInsert('rto_records', newUserRecord);
+        } catch (err) {
           console.error('Supabase user signup error:', err);
-        });
+          setLoginError(`Could not save account to cloud: ${err.message}`);
+          return;
+        }
         setRtoRecords((prev) => [newUserRecord, ...prev]);
         setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
         setUserAuthMode('login');
