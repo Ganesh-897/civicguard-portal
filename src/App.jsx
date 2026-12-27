@@ -317,6 +317,39 @@ export default function App() {
   const [rtoForm, setRtoForm] = useState({ plate: '', owner: '', phone: '', model: '', rto: '' });
   const [officerForm, setOfficerForm] = useState({ id: '', name: '', zone: '', password: '' });
   const [selectedProof, setSelectedProof] = useState(null);
+  const [rectifyForm, setRectifyForm] = useState({ plate: '', owner: '', phone: '', fine: 500 });
+
+  const openProofModal = (challan) => {
+    setSelectedProof(challan);
+    setRectifyForm({
+      plate: (challan.plate || '').toUpperCase().replace(/\s+/g, ''),
+      owner: challan.owner || '',
+      phone: challan.phone || '',
+      fine: challan.fine || 500,
+    });
+  };
+
+  const handleSaveRectification = async () => {
+    if (!selectedProof) return;
+    const cleanPlate = rectifyForm.plate.trim().toUpperCase().replace(/\s+/g, '') || selectedProof.plate;
+    const rtoMatch = rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === cleanPlate);
+    const updated = {
+      plate: cleanPlate,
+      owner: rectifyForm.owner.trim() || (rtoMatch ? rtoMatch.owner : selectedProof.owner),
+      phone: rectifyForm.phone.trim() || (rtoMatch ? rtoMatch.phone : selectedProof.phone),
+      fine: Number(rectifyForm.fine) || selectedProof.fine,
+    };
+    setChallans((prev) =>
+      prev.map((c) => (c.id === selectedProof.id ? { ...c, ...updated } : c))
+    );
+    setSelectedProof((prev) => (prev ? { ...prev, ...updated } : null));
+    try {
+      await supabasePatch('challans', `?id=eq.${encodeURIComponent(selectedProof.id)}`, updated);
+    } catch (err) {
+      console.error('Supabase rectify error:', err);
+    }
+    showMessage(`Data rectified for ${selectedProof.id} (${cleanPlate}).`);
+  };
 
   const showMessage = (msg) => {
     setToast(msg);
@@ -584,11 +617,25 @@ export default function App() {
   const handleSendProofWhatsApp = (challan) => {
     const cleanPhone = (challan.phone || '').replace(/\D/g, '');
     const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-    const msg =
-      `CivicGuard Enforcement Notice: E-Challan ${challan.id} of Rs. ${challan.fine} ` +
-      `issued for ${challan.offense} linked to vehicle ${challan.plate} at ${challan.location}.\n` +
-      (challan.evidence_url ? `Evidence Proof: ${challan.evidence_url}` : 'Please log in to the portal to view proof and pay.');
-    const encoded = encodeURIComponent(msg);
+    const lines = [
+      `*DR. AIT — CIVICGUARD E-CHALLAN NOTICE*`,
+      `━━━━━━━━━━━━━━━━━━━━━━━━`,
+      `• *Challan ID:* ${challan.id}`,
+      `• *Vehicle No.:* ${challan.plate}`,
+      `• *Owner:* ${challan.owner || 'Pending Verification'}`,
+      `• *Offense:* ${challan.offense}`,
+      `• *Location:* ${challan.location}`,
+      `• *Date & Time:* ${challan.date}`,
+      `• *Fine Amount:* Rs. ${challan.fine}.00`,
+      `• *Status:* ${challan.status}`,
+      ``,
+      challan.evidence_url ? `📸 *Evidence Photo:* ${challan.evidence_url}` : `📸 *Evidence Photo:* Log in to portal to view`,
+      challan.pdf_url ? `📄 *Challan PDF:* ${challan.pdf_url}` : `📄 *Challan PDF:* Available inside portal`,
+      `🌐 *View & Pay Online:* https://civicguard-portal.vercel.app`,
+      `━━━━━━━━━━━━━━━━━━━━━━━━`,
+      `Please clear the fine within 15 days to avoid escalation. — CivicGuard Control Room, Dr. AIT`,
+    ];
+    const encoded = encodeURIComponent(lines.join('\n'));
     const url = waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -1023,7 +1070,7 @@ export default function App() {
                         <td className="px-3 py-2 border border-slate-300">
                           <button
                             type="button"
-                            onClick={() => setSelectedProof(c)}
+                            onClick={() => openProofModal(c)}
                             className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-2.5 py-1 font-bold"
                           >
                             <FileText className="w-3 h-3" /> View Proof
@@ -1111,7 +1158,7 @@ export default function App() {
                             <td className="px-3 py-2 border border-slate-300">
                               <button
                                 type="button"
-                                onClick={() => setSelectedProof(c)}
+                                onClick={() => openProofModal(c)}
                                 className="inline-flex items-center gap-1 bg-[#0B3C5D] hover:bg-[#062236] text-white px-2.5 py-1 font-bold"
                               >
                                 <FileText className="w-3 h-3" /> View Proof
@@ -1421,7 +1468,55 @@ export default function App() {
                 <div><span className="font-bold text-slate-500">Date &amp; Time:</span> {selectedProof.date}</div>
                 <div><span className="font-bold text-slate-500">Proposed Fine:</span> <span className="font-bold text-red-700">Rs. {selectedProof.fine}.00</span></div>
               </div>
-              <div className="flex justify-end gap-2 pt-1">
+              {(loggedRole === 'admin' || loggedRole === 'officer') && (
+                <div className="bg-amber-50 border border-amber-300 p-3 space-y-2">
+                  <div className="text-[11px] font-extrabold uppercase text-amber-900">
+                    Data Rectifier (Fix OCR Plate / Owner / Fine)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={rectifyForm.plate}
+                      onChange={(e) => setRectifyForm({ ...rectifyForm, plate: e.target.value.toUpperCase() })}
+                      placeholder="Vehicle Reg. No."
+                      className="border border-slate-300 bg-white p-1.5 font-mono font-bold"
+                    />
+                    <input
+                      type="number"
+                      value={rectifyForm.fine}
+                      onChange={(e) => setRectifyForm({ ...rectifyForm, fine: e.target.value })}
+                      placeholder="Fine (Rs.)"
+                      className="border border-slate-300 bg-white p-1.5"
+                    />
+                    <input
+                      value={rectifyForm.owner}
+                      onChange={(e) => setRectifyForm({ ...rectifyForm, owner: e.target.value })}
+                      placeholder="Owner Name"
+                      className="border border-slate-300 bg-white p-1.5"
+                    />
+                    <input
+                      value={rectifyForm.phone}
+                      onChange={(e) => setRectifyForm({ ...rectifyForm, phone: e.target.value })}
+                      placeholder="Mobile Number"
+                      className="border border-slate-300 bg-white p-1.5"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveRectification}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 font-bold text-[11px]"
+                  >
+                    Save Rectified Details
+                  </button>
+                </div>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 font-bold"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                </button>
                 {selectedProof.status === 'PENDING' && (loggedRole === 'admin' || loggedRole === 'officer') ? (
                   <>
                     <button
