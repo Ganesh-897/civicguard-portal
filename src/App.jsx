@@ -307,8 +307,23 @@ export default function App() {
   const [generatedOtp, setGeneratedOtp] = useState('');
   const [otpInput, setOtpInput] = useState('');
 
-  // Registered citizen passwords (plate -> password)
-  const [userPasswords, setUserPasswords] = useState({ KA19EQ1316: 'user@123' });
+  // Registered citizen passwords (plate -> password), persisted in localStorage
+  const [userPasswords, setUserPasswords] = useState(() => {
+    try {
+      const saved = localStorage.getItem('civicguard_user_passwords');
+      return saved ? JSON.parse(saved) : { KA19EQ1316: 'user@123' };
+    } catch {
+      return { KA19EQ1316: 'user@123' };
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('civicguard_user_passwords', JSON.stringify(userPasswords));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [userPasswords]);
 
   // Admin & Officer credentials (managed strictly by Admin)
   const [adminPassword, setAdminPassword] = useState('admin@2026');
@@ -448,7 +463,7 @@ export default function App() {
     showMessage('Signed out successfully.');
   };
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setLoginError('');
     setLoginSuccess('');
@@ -493,6 +508,46 @@ export default function App() {
           setLoginError('Please fill in all required registration fields.');
           return;
         }
+        // 1. Check if vehicle is pre-registered by Admin in RTO Registry
+        const rtoMatch = rtoRecords.find(
+          (r) => r.plate.toUpperCase().replace(/\s+/g, '') === q
+        );
+        if (!rtoMatch) {
+          setLoginError(
+            `Vehicle ${q} is not registered in the RTO Registry. Please contact Admin first.`
+          );
+          setCaptchaCode(generateCaptcha());
+          setCaptchaInput('');
+          return;
+        }
+
+        // 2. Check if citizen account already exists (password already created)
+        const existingSavedPwd =
+          userPasswords[q] || rtoMatch.password || rtoMatch.Password;
+        if (existingSavedPwd) {
+          setLoginError(
+            `Your account already exists for ${q}. Please sign in directly, or use "Forgot Password?" to reset.`
+          );
+          setCaptchaCode(generateCaptcha());
+          setCaptchaInput('');
+          return;
+        }
+
+        // 3. Verify Full Name and Mobile Number match the Admin's RTO record
+        const enteredName = signupName.trim().toLowerCase().replace(/\s+/g, ' ');
+        const registeredName = (rtoMatch.owner || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const enteredPhone = signupPhone.replace(/\D/g, '').slice(-10);
+        const registeredPhone = (rtoMatch.phone || '').replace(/\D/g, '').slice(-10);
+
+        if (enteredName !== registeredName || !enteredPhone || enteredPhone !== registeredPhone) {
+          setLoginError(
+            'Owner Name and Mobile Number do not match the Admin RTO Registry record for this vehicle.'
+          );
+          setCaptchaCode(generateCaptcha());
+          setCaptchaInput('');
+          return;
+        }
+
         if (pwd.length < 6) {
           setLoginError('Password must be at least 6 characters.');
           return;
@@ -501,21 +556,32 @@ export default function App() {
           setLoginError('Passwords do not match.');
           return;
         }
-        setRtoRecords((prev) => {
-          const exists = prev.some((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
-          if (exists) return prev;
-          return [
-            { plate: q, owner: signupName.trim(), phone: signupPhone.trim(), model: signupModel.trim() || 'Private Vehicle', rto: 'Karnataka' },
-            ...prev,
-          ];
-        });
+
+        // 4. Activate citizen account & save password
         setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
+        setRtoRecords((prev) =>
+          prev.map((r) =>
+            r.plate.toUpperCase().replace(/\s+/g, '') === q
+              ? { ...r, password: pwd, model: signupModel.trim() || r.model }
+              : r
+          )
+        );
+        if (SUPABASE_PUBLISHABLE_KEY && !SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) {
+          try {
+            await supabasePatch('rto_records', `?plate=eq.${encodeURIComponent(q)}`, {
+              password: pwd,
+              ...(signupModel.trim() ? { model: signupModel.trim() } : {}),
+            });
+          } catch (err) {
+            console.error('Supabase user password sync note:', err);
+          }
+        }
         setUserAuthMode('login');
         setLoginPin('');
         setConfirmPin('');
         setCaptchaCode(generateCaptcha());
         setCaptchaInput('');
-        setLoginSuccess(`Account created for ${q}. Please sign in with your new password.`);
+        setLoginSuccess(`Account verified and created for ${q}. Please sign in with your password.`);
         return;
       }
 
@@ -548,6 +614,20 @@ export default function App() {
           return;
         }
         setUserPasswords((prev) => ({ ...prev, [q]: pwd }));
+        setRtoRecords((prev) =>
+          prev.map((r) =>
+            r.plate.toUpperCase().replace(/\s+/g, '') === q ? { ...r, password: pwd } : r
+          )
+        );
+        if (SUPABASE_PUBLISHABLE_KEY && !SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) {
+          try {
+            await supabasePatch('rto_records', `?plate=eq.${encodeURIComponent(q)}`, {
+              password: pwd,
+            });
+          } catch (err) {
+            console.error('Supabase password reset sync note:', err);
+          }
+        }
         setUserAuthMode('login');
         setLoginPin('');
         setConfirmPin('');
@@ -566,11 +646,12 @@ export default function App() {
         return;
       }
       const rtoMatch = rtoRecords.find((r) => r.plate.toUpperCase().replace(/\s+/g, '') === q);
-      const savedPwd = userPasswords[q];
-      const validUserPwd =
-        (savedPwd && pwd === savedPwd) ||
-        (!savedPwd && rtoMatch && pwd === 'user@123');
-      if (validUserPwd) {
+      const savedPwd = userPasswords[q] || rtoMatch?.password || rtoMatch?.Password;
+      if (!rtoMatch) {
+        setLoginError('Vehicle not found in RTO Registry. Contact Admin.');
+      } else if (!savedPwd) {
+        setLoginError('Account not activated yet. Please click "New User? Sign Up" to set your password first.');
+      } else if (pwd === savedPwd) {
         setLoggedRole('user');
         setLoggedUserQuery(q);
         setShowLoginModal(false);
@@ -1855,10 +1936,10 @@ export default function App() {
                       }}
                       className="text-[#0B3C5D] font-bold hover:underline"
                     >
-                    ← Back to User Login
-                  </button>
-                )}
-              </div>
+                      ← Back to User Login
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Demo credentials hint removed for security */}
